@@ -39,7 +39,6 @@ Spring WebFlux + Kotlin 코루틴 서버에서 내부 API 호출에만 Spring Cl
 - `@HttpExchange` + `suspend`로 전환하면 호출부 코드는 그대로 두고 대기 중 스레드 점유를 없앨 수 있습니다.
 - OpenFeign 4.x(Spring Boot 3)는 `feign.client.config.*`를 바인딩하지 않습니다. 이 키만 있다면 실제 타임아웃은 `Request.Options()` 기본값인 **connect 10s / read 60s**입니다.
 - Feign 기본 클라이언트인 JDK `HttpURLConnection`은 유휴 연결을 5초 후 정리하고, 응답 수신 전 I/O 오류가 나면 **POST가 아닌 요청을 1회 재전송**합니다. Reactor Netty 기본값은 둘 다 달라 명시적으로 맞췄습니다.
-- Reactor Netty 연결 풀 상한은 진입점마다 다릅니다. `HttpClient.create()`는 500, `ConnectionProvider.builder()`는 `max(코어 수, 8) × 2`입니다.
 
 ## 1. 동기·비동기와 블로킹·논블로킹
 
@@ -54,7 +53,7 @@ Spring WebFlux + Kotlin 코루틴 서버에서 내부 API 호출에만 Spring Cl
 
 ### 2.1 블로킹 호출을 스레드풀로 넘기던 구조
 
-WebFlux(Reactor Netty)는 소수의 이벤트 루프 스레드로 모든 요청을 처리합니다. 기본 개수는 `max(코어 수, 4)`입니다. 이벤트 루프에서 블로킹 호출을 하면 같은 루프에 할당된 다른 요청도 함께 멈추기 때문에, 기존 코드는 Feign 호출을 전용 스레드풀로 위임했습니다.
+WebFlux(Reactor Netty)는 소수의 이벤트 루프 스레드로 모든 요청을 처리합니다. 이벤트 루프에서 블로킹 호출을 하면 같은 루프에 할당된 다른 요청도 함께 멈추기 때문에, 기존 코드는 Feign 호출을 전용 스레드풀로 위임했습니다.
 
 ```kotlin
 // 전환 전: 호출부마다 전용 디스패처로 위임
@@ -116,7 +115,7 @@ feign:
         readTimeout: 3000
 ```
 
-OpenFeign 4.x(Spring Boot 3)는 `FeignClientProperties`(`@ConfigurationProperties("spring.cloud.openfeign.client")`)로만 설정을 바인딩합니다. 위의 `feign.*` 키는 읽히지 않으므로, 이 키만 있다면 feign-core `Request.Options()` 기본값인 connect 10s / read 60s가 적용됩니다.
+OpenFeign 4.x(Spring Boot 3)는 `spring.cloud.openfeign.client.*` 키만 읽습니다. 위의 `feign.*` 키는 읽히지 않으므로, 이 키만 있다면 feign-core `Request.Options()` 기본값인 connect 10s / read 60s가 적용됩니다.
 
 <figure class="hx-fig"><div class="hx-figs"><svg viewBox="0 0 880 160" role="img" aria-label="설정 파일의 feign.client.config 키는 OpenFeign 4.x 의 FeignClientProperties 가 읽는 spring.cloud.openfeign.client 접두사와 달라 무시되고, Request.Options 기본값인 연결 10초 읽기 60초가 적용된다." class="hx-svg" style="min-width:660px"><defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><rect x="10" y="30" width="250" height="92" rx="8" class="hx-b hx-old"/><text x="26" y="56" class="hx-t hx-ts">설정 파일</text><text x="26" y="80" class="hx-t hx-mono hx-tm">feign.client.config</text><text x="26" y="100" class="hx-t hx-mono hx-tm">  .default.connectTimeout</text><rect x="315" y="30" width="250" height="92" rx="8" class="hx-b"/><text x="331" y="56" class="hx-t hx-ts">OpenFeign 4.x 가 읽는 키</text><text x="331" y="80" class="hx-t hx-mono hx-tm">FeignClientProperties</text><text x="331" y="100" class="hx-t hx-mono hx-tm">spring.cloud.openfeign.client</text><rect x="620" y="30" width="250" height="92" rx="8" class="hx-b hx-new"/><text x="636" y="56" class="hx-t hx-ts">실제로 적용된 값</text><text x="636" y="80" class="hx-t hx-tb">Request.Options() 기본값</text><text x="636" y="100" class="hx-t hx-tm">연결 10초, 읽기 60초</text><line x1="262" y1="76" x2="311" y2="76" class="hx-ln hx-dash"/><g class="hx-xmark"><line x1="279" y1="68" x2="295" y2="84"/><line x1="295" y1="68" x2="279" y2="84"/></g><text x="287" y="142" text-anchor="middle" class="hx-t hx-ts">접두사가 달라 읽히지 않음</text><line x1="567" y1="76" x2="616" y2="76" class="hx-ln" marker-end="url(#a3)"/><text x="592" y="142" text-anchor="middle" class="hx-t hx-ts">설정이 없으니 기본값</text></svg></div><figcaption class="hx-cap">그림 4. OpenFeign 4.x의 설정 바인딩. feign.* 접두사는 읽히지 않아 Request.Options() 기본값이 적용됩니다.</figcaption></figure>
 
@@ -124,18 +123,17 @@ OpenFeign 4.x(Spring Boot 3)는 `FeignClientProperties`(`@ConfigurationPropertie
 
 ### 4.2 기존 동작과 맞춘 항목
 
-Feign용 HTTP 클라이언트 모듈(feign-okhttp, feign-hc5 등)이 없으면 Feign은 JDK `HttpURLConnection`(`Client.Default`)을 사용합니다. 기준은 Feign 기본값과 JDK 기본 동작입니다.
+별도 HTTP 클라이언트 모듈을 추가하지 않으면 Feign은 JDK `HttpURLConnection`을 사용합니다. 기준은 Feign 기본값과 JDK 기본 동작입니다.
 
 | 항목 | 기존 (Feign + HttpURLConnection) | 전환 후 |
 |---|---|---|
 | 타임아웃 | connect 10s, read 60s (`Request.Options()`) | connect 10s, `responseTimeout` 60s |
 | 유휴 연결 | 5초 후 정리, 최근 반납 연결부터 재사용 (`KeepAliveCache`) | `maxIdleTime(5s)`, `evictInBackground(5s)`, `lifo()` |
 | 재시도 | 응답 수신 전 I/O 오류 시 POST 외 1회 재전송 | 같은 조건의 재시도 필터 |
-| API 버전 헤더 | 메서드별 `headers = ["X-Api-Version=1"]` | `defaultHeader` |
 
-**타임아웃.** Reactor Netty `responseTimeout`은 요청 전송 후 읽기 이벤트 사이의 최대 간격으로, `HttpURLConnection`의 read timeout과 의미가 같습니다. `doOnConnected`로 `ReadTimeoutHandler`를 붙이는 방식은 풀에 반납된 연결에도 핸들러가 남기 때문에 사용하지 않았습니다.
+**타임아웃.** Reactor Netty `responseTimeout`은 요청 전송 후 읽기 이벤트 사이의 최대 간격으로, `HttpURLConnection`의 read timeout과 의미가 같습니다.
 
-**유휴 연결.** JDK `KeepAliveCache`는 서버가 `Keep-Alive: timeout`을 보내지 않으면 유휴 연결을 목적지당 최대 5개 보관하고, 5초 후 정리하며, 가장 최근에 반납된 연결을 먼저 재사용합니다(LIFO). Reactor Netty 기본값은 시간 기반 정리가 없고 FIFO라서 명시적으로 설정했습니다.
+**유휴 연결.** JDK `HttpURLConnection`은 유휴 연결을 5초 후 정리하고, 가장 최근에 반납된 연결을 먼저 재사용합니다(LIFO). Reactor Netty 기본값은 시간 기반 정리가 없고 FIFO라서 명시적으로 설정했습니다.
 
 ```kotlin
 private val connectionProvider = ConnectionProvider.builder("internal-api")
@@ -161,32 +159,22 @@ private val retryOnceOnIoError = ExchangeFilterFunction { request, next ->
 }
 ```
 
-`onRetryExhaustedThrow`를 지정하지 않으면 재시도 소진 시 원래 예외 대신 `RetryExhaustedException`이 전파됩니다.
-
-**API 버전 헤더.** `@HttpExchange`의 `headers` 속성은 Spring 6.2에서 추가됐습니다. 6.1에서는 `WebClient.Builder.defaultHeader`로 지정하고, 메서드별로 다른 값이 필요하면 `@RequestHeader` 파라미터로 덮어씁니다. 같은 이름의 요청 헤더가 기본 헤더를 대체하므로 값이 중복 전송되지 않습니다.
 
 ### 4.3 맞추지 않은 차이: 동시성
 
 기존에는 전용 스레드풀 크기가 전체 동시 호출의 상한이었고, 초과분은 무제한 큐에서 대기했습니다. 전환 후에는 대상 호스트별로 연결 500, 대기 큐 1000, 연결 획득 대기 45초입니다(`HttpClient.create()` 기본값과 동일).
 
-- 동시 호출 상한은 코루틴 `Semaphore`로 스레드 점유 없이 구현할 수 있습니다. 다만 기존과 같게 하려면 무제한·무기한 대기까지 재현해야 하고, 이는 제거 대상이던 동작입니다.
 - 조회 가능한 기간의 운영 지표에서 호출량은 두 상한 어디에도 도달하지 않았습니다.
 - 호출부에 동시 fan-out이 없고 대부분 캐시를 거치므로, 아웃바운드 동시 호출 수는 인바운드 동시 요청 수를 넘지 않습니다.
-
-### 4.4 맞출 수 없는 차이
-
-- JDK는 유휴 연결을 목적지당 5개까지만 보관합니다. Reactor Netty에는 해당 옵션이 없어 초과분은 최대 5초 늦게 정리됩니다.
-- JDK는 재시도 시 항상 새 소켓을 엽니다. 전환 후에는 풀의 다른 유휴 연결이 재사용될 수 있습니다.
 
 ## 5. 검증 방법
 
 - **요청 형태.** `HttpServiceProxyFactory` 프록시에 stub `ExchangeFunction`을 연결해 URL·쿼리·헤더·응답 디코딩을 검증했습니다. 컬렉션 파라미터는 Feign과 같이 키를 반복(`ids=1&ids=2`)하고, null 파라미터는 생략됩니다.
 - **재시도.** stub 테스트와 함께, 첫 연결에서 요청을 읽고 소켓을 닫는 로컬 서버를 띄워 실제 Reactor Netty 경로에서 두 번째 연결로 성공하는지 확인했습니다.
-- **라이브러리 기본값.** `HttpClient.create()`는 `HttpResources`를 거쳐 `ConnectionProvider.create(name, 500)`을 사용하고, `ConnectionProvider.builder()`의 기본값은 `max(코어 수, 8) × 2`입니다. 리뷰에서도 두 값을 혼동한 사례가 있어, 기본값은 진입점부터 소스로 확인했습니다.
 
 ## 6. 마치며
 
-전환 코드 자체는 짧습니다. 작업의 대부분은 바인딩되지 않는 설정 키, 진입점별 기본값, JDK의 암묵적 재시도처럼 코드에 드러나지 않는 기존 동작을 소스로 확인하는 일이었습니다.
+전환 코드 자체는 짧습니다. 작업의 대부분은 바인딩되지 않는 설정 키, JDK의 유휴 연결 정리와 재시도처럼 코드에 드러나지 않는 기존 동작을 소스로 확인하는 일이었습니다.
 
 ## References
 
