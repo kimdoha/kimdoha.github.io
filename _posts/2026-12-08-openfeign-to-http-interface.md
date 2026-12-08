@@ -1,5 +1,5 @@
 ---
-title: "OpenFeign에서 HTTP Interface로 — 기본값이 숨기고 있던 동작들"
+title: "OpenFeign을 @HttpExchange로 전환"
 date: 2026-12-08 21:00:00 +0900
 categories: [Spring, WebFlux]
 tags: [spring, webflux, openfeign, http-interface, httpexchange, webclient, reactor-netty, kotlin-coroutines, connection-pool, keep-alive, retry]
@@ -164,7 +164,6 @@ private val retryOnceOnIoError = ExchangeFilterFunction { request, next ->
 
 기존에는 전용 스레드풀 크기가 전체 동시 호출의 상한이었고, 초과분은 무제한 큐에서 대기했습니다. 전환 후에는 대상 호스트별로 연결 500, 대기 큐 1000, 연결 획득 대기 45초입니다(`HttpClient.create()` 기본값과 동일).
 
-- 조회 가능한 기간의 운영 지표에서 호출량은 두 상한 어디에도 도달하지 않았습니다.
 - 호출부에 동시 fan-out이 없고 대부분 캐시를 거치므로, 아웃바운드 동시 호출 수는 인바운드 동시 요청 수를 넘지 않습니다.
 
 ## 5. 검증 방법
